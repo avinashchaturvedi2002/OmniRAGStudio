@@ -8,6 +8,7 @@ import {
 } from "../auth/auth-middleware.js";
 import {
   MissingByokConfigError,
+  FreeTierLimitError,
   resolveProjectExecutionContext,
 } from "../projects/byok-context.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
@@ -56,7 +57,8 @@ export function createWidgetChatRouter(
       const project = req.project!;
       const executionContext = await resolveProjectExecutionContext(
         project,
-        defaultChunkRepo
+        defaultChunkRepo,
+        "query"   // gate & enforce free-tier query quota
       );
 
       // Retrieve answer with strict tenant isolation, BYOK keys, and domain-specific persona
@@ -68,13 +70,21 @@ export function createWidgetChatRouter(
         executionContext
       );
 
-      // Asynchronously increment query stats
+      // Asynchronously increment stats and free-tier query quota
       projectRepo.updateProject(project.id, {
         stats: {
           documentCount: project.stats?.documentCount || 0,
           chunkCount: project.stats?.chunkCount || 0,
           totalQueries: (project.stats?.totalQueries || 0) + 1,
         },
+        ...(executionContext.isFreeTier
+          ? {
+              freeQuota: {
+                docsUploaded: project.freeQuota?.docsUploaded ?? 0,
+                queriesUsed: (project.freeQuota?.queriesUsed ?? 0) + 1,
+              },
+            }
+          : {}),
       }).catch(() => {});
 
       res.json({
@@ -83,6 +93,15 @@ export function createWidgetChatRouter(
         botTitle: project.widgetConfig?.title || project.name,
       });
     } catch (err) {
+      if (err instanceof FreeTierLimitError) {
+        res.status(402).json({
+          error: err.message,
+          freeTierLimitReached: true,
+          kind: err.kind,
+          limit: err.limit,
+        });
+        return;
+      }
       if (err instanceof MissingByokConfigError) {
         res.status(400).json({
           error: err.message,

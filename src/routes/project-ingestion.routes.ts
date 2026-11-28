@@ -12,6 +12,7 @@ import {
 } from "../auth/auth-middleware.js";
 import {
   MissingByokConfigError,
+  FreeTierLimitError,
   resolveProjectExecutionContext,
 } from "../projects/byok-context.js";
 import { createRateLimiter } from "../middleware/rate-limit.js";
@@ -102,7 +103,8 @@ export function createProjectIngestionRouter(
         const project = req.project!;
         const executionContext = await resolveProjectExecutionContext(
           project,
-          chunkRepo
+          chunkRepo,
+          "ingest"   // gate & enforce free-tier doc quota
         );
         const strategy = req.body.strategy as any;
         const category = (req.body.category as string) || project.category;
@@ -123,11 +125,36 @@ export function createProjectIngestionRouter(
           repository: executionContext.chunkRepository,
         });
 
+        // If running on shared free-tier keys, increment the doc quota counter
+        if (executionContext.isFreeTier) {
+          projectRepo.updateProject(project.id, {
+            freeQuota: {
+              docsUploaded: (project.freeQuota?.docsUploaded ?? 0) + 1,
+              queriesUsed: project.freeQuota?.queriesUsed ?? 0,
+            },
+          }).catch(() => {});
+        }
+
         res.status(201).json({
           message: "Document ingested successfully into project.",
           ...result,
+          freeTier: executionContext.isFreeTier
+            ? {
+                docsUploaded: (project.freeQuota?.docsUploaded ?? 0) + 1,
+                docsLimit: Number(process.env.FREE_DOC_LIMIT ?? 3),
+              }
+            : undefined,
         });
       } catch (err) {
+        if (err instanceof FreeTierLimitError) {
+          res.status(402).json({
+            error: err.message,
+            freeTierLimitReached: true,
+            kind: err.kind,
+            limit: err.limit,
+          });
+          return;
+        }
         if (err instanceof MissingByokConfigError) {
           res.status(400).json({
             error: err.message,
@@ -157,7 +184,8 @@ export function createProjectIngestionRouter(
         const project = req.project!;
         const executionContext = await resolveProjectExecutionContext(
           project,
-          chunkRepo
+          chunkRepo,
+          "ingest"   // gate & enforce free-tier doc quota
         );
         const strategy = req.body.strategy as any;
         const category = (req.body.category as string) || project.category;

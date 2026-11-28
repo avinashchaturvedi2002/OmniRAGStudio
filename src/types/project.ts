@@ -27,6 +27,12 @@ export interface ProjectStats {
   totalQueries: number;
 }
 
+/** Free-tier usage counters — only used when project has no BYOK keys */
+export interface ProjectFreeQuota {
+  docsUploaded: number;    // lifetime documents ingested on shared keys
+  queriesUsed: number;     // lifetime chat queries answered on shared keys
+}
+
 export interface ProjectByokConfig {
   geminiApiKeyEncrypted?: string | undefined;
   jinaApiKeyEncrypted?: string | undefined;
@@ -53,6 +59,7 @@ export interface Project {
   credentials: ProjectCredentials;
   byok?: ProjectByokConfig | undefined;
   stats?: ProjectStats | undefined;
+  freeQuota?: ProjectFreeQuota | undefined;
   createdAt: string;
   updatedAt: string;
 }

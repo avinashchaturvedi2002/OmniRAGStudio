@@ -167,17 +167,9 @@ export function createProjectRouter(
       }
 
       if (isProdEnvironment()) {
-        const missing: string[] = [];
-        if (!byokConfig?.geminiApiKeyEncrypted) missing.push("geminiApiKey");
-        if (!byokConfig?.jinaApiKeyEncrypted) missing.push("jinaApiKey");
-        if (!byokConfig?.mongoDbUriEncrypted) missing.push("mongoDbUri");
-        if (missing.length > 0) {
-          res.status(400).json({
-            error: `Missing required BYOK credentials: ${missing.join(", ")}`,
-            missingByokFields: missing,
-          });
-          return;
-        }
+        // In prod, BYOK is optional — projects without keys run on the
+        // server's shared free-tier keys subject to quota limits.
+        // No hard block at creation time.
       }
 
       const newProject: Project = {
@@ -202,6 +194,10 @@ export function createProjectRouter(
           documentCount: 0,
           chunkCount: 0,
           totalQueries: 0,
+        },
+        freeQuota: {
+          docsUploaded: 0,
+          queriesUsed: 0,
         },
         createdAt: now,
         updatedAt: now,
