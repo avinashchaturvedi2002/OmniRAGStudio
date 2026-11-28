@@ -39,6 +39,22 @@ const app = express();
 app.set("trust proxy", 1);
 app.disable("x-powered-by");
 
+app.use((req, res, next) => {
+  if (req.path !== "/api" && !req.path.startsWith("/api/")) {
+    next();
+    return;
+  }
+
+  const startedAt = Date.now();
+  console.info(`[API] -> ${req.method} ${req.path}`);
+  res.on("finish", () => {
+    console.info(
+      `[API] <- ${req.method} ${req.path} ${res.statusCode} (${Date.now() - startedAt}ms)`
+    );
+  });
+  next();
+});
+
 // Security headers & CORS
 // CORS is required for embeddable chatbot widgets running across client domains
 app.use((_req, res, next) => {
