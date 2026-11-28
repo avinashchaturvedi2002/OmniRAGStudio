@@ -12,7 +12,10 @@ import { DOMAIN_PRESETS } from "../projects/domain-presets.js";
 import type { Project, ProjectByokConfig, ProjectCategory } from "../types/project.js";
 import { encryptSecret, decryptSecret } from "../auth/crypto-utils.js";
 import { getTenantChunkRepository } from "../db/mongodb.js";
-import { sanitizeProjectForResponse } from "../projects/byok-context.js";
+import {
+  isProdEnvironment,
+  sanitizeProjectForResponse,
+} from "../projects/byok-context.js";
 
 function buildByokConfig(
   input: Record<string, any> | undefined,
@@ -163,6 +166,20 @@ export function createProjectRouter(
         return;
       }
 
+      if (isProdEnvironment()) {
+        const missing: string[] = [];
+        if (!byokConfig?.geminiApiKeyEncrypted) missing.push("geminiApiKey");
+        if (!byokConfig?.jinaApiKeyEncrypted) missing.push("jinaApiKey");
+        if (!byokConfig?.mongoDbUriEncrypted) missing.push("mongoDbUri");
+        if (missing.length > 0) {
+          res.status(400).json({
+            error: `Missing required BYOK credentials: ${missing.join(", ")}`,
+            missingByokFields: missing,
+          });
+          return;
+        }
+      }
+
       const newProject: Project = {
         id: projectId,
         userId: req.user!.id,
@@ -307,6 +324,20 @@ export function createProjectRouter(
       } catch (validationErr: any) {
         res.status(400).json({ error: validationErr.message });
         return;
+      }
+
+      if (isProdEnvironment()) {
+        const missing: string[] = [];
+        if (!nextByok?.geminiApiKeyEncrypted) missing.push("geminiApiKey");
+        if (!nextByok?.jinaApiKeyEncrypted) missing.push("jinaApiKey");
+        if (!nextByok?.mongoDbUriEncrypted) missing.push("mongoDbUri");
+        if (missing.length > 0) {
+          res.status(400).json({
+            error: `Missing required BYOK credentials: ${missing.join(", ")}`,
+            missingByokFields: missing,
+          });
+          return;
+        }
       }
 
       await projectRepo.updateProject(req.project!.id, { byok: nextByok });
