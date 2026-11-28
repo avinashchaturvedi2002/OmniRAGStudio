@@ -29,12 +29,7 @@ import { createAuthRouter } from "./routes/auth.routes.js";
 import { createProjectRouter } from "./routes/project.routes.js";
 import { createProjectIngestionRouter } from "./routes/project-ingestion.routes.js";
 import { createWidgetChatRouter } from "./routes/widget-chat.routes.js";
-import { createIngestionRouter } from "./routes/ingestions.routes.js";
 import { createRateLimiter } from "./middleware/rate-limit.js";
-import {
-  MissingByokConfigError,
-  resolveProjectExecutionContext,
-} from "./projects/byok-context.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -42,10 +37,14 @@ const rootDir = path.resolve(__dirname, "..");
 
 const app = express();
 app.set("trust proxy", 1);
+app.disable("x-powered-by");
 
-// 1. Cross-Origin Resource Sharing (CORS)
-// Critical for embeddable chatbot widgets running across arbitrary client domains
+// Security headers & CORS
+// CORS is required for embeddable chatbot widgets running across client domains
 app.use((_req, res, next) => {
+  res.header("X-Content-Type-Options", "nosniff");
+  res.header("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.header("X-Frame-Options", "SAMEORIGIN");
   res.header("Access-Control-Allow-Origin", "*");
   res.header(
     "Access-Control-Allow-Methods",
@@ -62,7 +61,7 @@ app.use((_req, res, next) => {
   next();
 });
 
-app.use(express.json({ limit: "15mb" }));
+app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 
 // 2. Serve static frontend web application & embeddable widget
@@ -244,67 +243,6 @@ async function startServer() {
   // 4. Public Embeddable Widget & v1 Chat API (Origin checking + token validation)
   app.use("/api/v1", createWidgetChatRouter(ragService, projectRepo, repository));
 
-  // 5. Backwards-compatibility routes for single-tenant college demo
-  const ingestionRouter = createIngestionRouter(ingestionService, repository);
-  app.use("/api/knowledge-bases", ingestionRouter);
-  app.use("/api", ingestionRouter);
-
-  const demoChatLimiter = createRateLimiter({
-    keyPrefix: "demo-chat",
-    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000),
-    max: Number(process.env.RATE_LIMIT_CHAT_MAX || 20),
-    message: "Chat rate limit exceeded. Please wait a moment before sending more messages.",
-  });
-
-  // College demo chat endpoint (defaults to college-demo project)
-  app.post("/api/chat", demoChatLimiter, async (req, res) => {
-    const { query, knowledgeBaseId, projectId } = req.body ?? {};
-
-    if (typeof query !== "string" || !query.trim()) {
-      res.status(400).json({
-        error: "A non-empty query string is required.",
-      });
-      return;
-    }
-
-    try {
-      const targetProject = projectId || "college-demo";
-      const project = await projectRepo.findById(targetProject);
-      if (!project) {
-        res.status(404).json({ error: `Project "${targetProject}" not found.` });
-        return;
-      }
-
-      const executionContext = await resolveProjectExecutionContext(
-        project,
-        repository
-      );
-      const personaPrompt = project.aiPersona?.systemPrompt;
-
-      const result = await ragService.answer(
-        query.trim(),
-        knowledgeBaseId,
-        targetProject,
-        personaPrompt,
-        executionContext
-      );
-      res.json(result);
-    } catch (error: any) {
-      if (error instanceof MissingByokConfigError) {
-        res.status(400).json({
-          error: error.message,
-          missingByokFields: error.missingFields,
-        });
-        return;
-      }
-      console.error("RAG chat request failed:", error);
-      res.status(500).json({
-        error: "Failed to process the question.",
-        details: error.message,
-      });
-    }
-  });
-
   // Global Error Handler
   app.use(
     (
@@ -337,7 +275,6 @@ async function startServer() {
     console.log(`🔑 Auth API:        http://localhost:${port}/api/auth`);
     console.log(`📁 Project API:     http://localhost:${port}/api/projects`);
     console.log(`🔌 V1 Widget API:   http://localhost:${port}/api/v1/chat`);
-    console.log(`🎓 College Demo:    http://localhost:${port}/widget-demo.html`);
     console.log(`=======================================================`);
   });
 }

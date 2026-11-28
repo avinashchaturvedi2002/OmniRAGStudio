@@ -1,9 +1,20 @@
 import crypto from "node:crypto";
 import type { JwtPayload } from "../types/auth.js";
 
-const JWT_SECRET =
-  process.env.JWT_SECRET ||
-  "rag-engine-saas-super-secret-key-production-2025";
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim();
+  const isProd =
+    (process.env.environmentType || "").trim().toLowerCase() === "prod";
+
+  if (!secret) {
+    if (isProd) {
+      throw new Error("JWT_SECRET must be set when environmentType=prod");
+    }
+    return "rag-engine-saas-super-secret-key-dev-only";
+  }
+
+  return secret;
+}
 
 /**
  * Securely hashes a password using scrypt with a unique random 16-byte salt.
@@ -48,7 +59,7 @@ export function createToken(
   ).toString("base64url");
   const body = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
   const signature = crypto
-    .createHmac("sha256", JWT_SECRET)
+    .createHmac("sha256", getJwtSecret())
     .update(`${header}.${body}`)
     .digest("base64url");
 
@@ -67,7 +78,7 @@ export function verifyToken(token: string): JwtPayload | null {
     if (!header || !body || !signature) return null;
 
     const expectedSig = crypto
-      .createHmac("sha256", JWT_SECRET)
+      .createHmac("sha256", getJwtSecret())
       .update(`${header}.${body}`)
       .digest("base64url");
 

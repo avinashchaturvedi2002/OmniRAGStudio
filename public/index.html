@@ -21,6 +21,52 @@
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
 
+  <!-- Full-Page Authentication Gate (Shown when not logged in) -->
+  <section id="authPage" class="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full overflow-hidden">
+      <div class="p-5 sm:p-6 bg-slate-900 text-white flex items-center gap-3">
+        <div class="w-10 h-10 bg-gradient-to-tr from-blue-600 to-indigo-500 rounded-xl flex items-center justify-center text-xl shadow-lg shadow-blue-500/30 flex-shrink-0">
+          🤖
+        </div>
+        <div>
+          <h4 class="text-base font-bold" id="authModalTitle">OmniRAG Studio</h4>
+          <p class="text-[11px] text-slate-400">Sign in or create an account to build your AI bots</p>
+        </div>
+      </div>
+
+      <div class="p-5 sm:p-6 space-y-4">
+        <div class="flex border-b border-slate-200 text-xs font-semibold">
+          <button id="authTabSignIn" onclick="switchAuthTab('login')" class="pb-2.5 border-b-2 border-blue-600 text-blue-600 flex-1">Sign In</button>
+          <button id="authTabSignUp" onclick="switchAuthTab('register')" class="pb-2.5 border-b-2 border-transparent text-slate-500 flex-1">Create Account</button>
+        </div>
+
+        <form id="authForm" class="space-y-3.5">
+          <div id="authNameField" class="hidden">
+            <label class="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
+            <input type="text" id="authName" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 sm:py-2 text-sm sm:text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="Jane Doe">
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
+            <input type="email" id="authEmail" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 sm:py-2 text-sm sm:text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="name@company.com" required>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">Password</label>
+            <input type="password" id="authPassword" class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 sm:py-2 text-sm sm:text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="••••••••" required minlength="6">
+          </div>
+
+          <button type="submit" id="authSubmitBtn" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs py-3 sm:py-2.5 rounded-xl transition shadow">
+            Sign In
+          </button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Authenticated Studio Shell (Hidden until logged in) -->
+  <div id="studioShell" class="hidden min-h-screen flex-col">
+
   <!-- Navbar -->
   <header class="bg-slate-900 text-white border-b border-slate-800 sticky top-0 z-50 shadow-md">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-4">
@@ -46,13 +92,6 @@
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
           <span class="text-slate-300">Cluster: <strong class="text-emerald-400" id="headerStatusText">Online</strong></span>
         </div>
-
-        <!-- College Demo Link -->
-        <a href="/widget-demo.html" target="_blank" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5">
-          <i class="fa-solid fa-graduation-cap text-blue-400"></i>
-          <span class="hidden sm:inline">College Demo</span>
-          <span class="sm:hidden">Demo</span>
-        </a>
 
         <!-- User Authentication Pill -->
         <div id="authContainer" class="flex items-center">
@@ -137,9 +176,6 @@
           <button onclick="openNewProjectModal()" class="bg-blue-600 hover:bg-blue-500 text-white font-semibold px-6 py-3 rounded-xl transition flex items-center gap-2 shadow-lg shadow-blue-500/20 text-sm">
             <i class="fa-solid fa-plus"></i> Create Your First Bot
           </button>
-          <a href="/widget-demo.html" target="_blank" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-6 py-3 rounded-xl transition flex items-center gap-2 border border-slate-300 text-sm">
-            <i class="fa-solid fa-graduation-cap text-blue-500"></i> See Live College Demo
-          </a>
         </div>
 
         <!-- Bot Type Cards -->
@@ -778,48 +814,6 @@
     </div>
   </div>
 
-  <!-- User Auth Modal (Sign In / Sign Up) -->
-  <div id="authModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-3 sm:p-4">
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full max-h-[92dvh] overflow-y-auto">
-      <div class="p-5 bg-slate-900 text-white flex items-center justify-between">
-        <div class="flex items-center gap-2.5">
-          <span class="text-xl">🔐</span>
-          <div>
-            <h4 class="text-sm font-bold" id="authModalTitle">SaaS Studio Authentication</h4>
-            <p class="text-[11px] text-slate-400">Manage multiple client projects & bots</p>
-          </div>
-        </div>
-        <button onclick="closeAuthModal()" class="text-slate-400 hover:text-white text-sm">✕</button>
-      </div>
-
-      <div class="p-6 space-y-4">
-        <div class="flex border-b border-slate-200 text-xs font-semibold">
-          <button id="authTabSignIn" onclick="switchAuthTab('login')" class="pb-2 border-b-2 border-blue-600 text-blue-600 flex-1">Sign In</button>
-          <button id="authTabSignUp" onclick="switchAuthTab('register')" class="pb-2 border-b-2 border-transparent text-slate-500 flex-1">Create Account</button>
-        </div>
-
-        <form id="authForm" class="space-y-3.5">
-          <div id="authNameField" class="hidden">
-            <label class="block text-xs font-bold text-slate-700 mb-1">Full Name</label>
-            <input type="text" id="authName" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="Dr. Sharma">
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
-            <input type="email" id="authEmail" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="name@company.com" required>
-          </div>
-
-          <div>
-            <label class="block text-xs font-bold text-slate-700 mb-1">Password</label>
-            <input type="password" id="authPassword" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="••••••••" required value="Password123">
-          </div>
-
-          <button type="submit" id="authSubmitBtn" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs py-2.5 rounded-xl transition shadow">
-            Sign In
-          </button>
-        </form>
-      </div>
-    </div>
   </div>
 
   <!-- Create New Bot Modal -->
@@ -1110,9 +1104,19 @@ This policy applies to all full-time regular employees, contractors, and interns
       if (tabId === "persona") loadSettingsTab();
     }
 
-    // Auth Modal Handlers
-    function openAuthModal() { document.getElementById("authModal").classList.remove("hidden"); }
-    function closeAuthModal() { document.getElementById("authModal").classList.add("hidden"); }
+    // Auth Gate Handlers
+    function showAuthPage() {
+      document.getElementById("authPage").classList.remove("hidden");
+      document.getElementById("studioShell").classList.add("hidden");
+      document.getElementById("studioShell").classList.remove("flex");
+    }
+    function showStudioShell() {
+      document.getElementById("authPage").classList.add("hidden");
+      document.getElementById("studioShell").classList.remove("hidden");
+      document.getElementById("studioShell").classList.add("flex");
+    }
+    function openAuthModal() { showAuthPage(); }
+    function closeAuthModal() { showStudioShell(); }
     function switchAuthTab(mode) {
       activeAuthMode = mode;
       document.getElementById("authTabSignIn").classList.toggle("border-blue-600", mode === "login");
@@ -1201,9 +1205,10 @@ This policy applies to all full-time regular employees, contractors, and interns
     function logout() {
       authToken = "";
       currentUser = null;
+      projects = [];
       localStorage.removeItem("rag_auth_token");
       renderUserStatus();
-      loadProjects();
+      showAuthPage();
     }
 
     // Projects Management
@@ -2025,10 +2030,11 @@ This policy applies to all full-time regular employees, contractors, and interns
       }
 
       renderUserStatus();
-      if (authToken) {
+      if (authToken && currentUser) {
+        showStudioShell();
         await loadProjects();
       } else {
-        openAuthModal();
+        showAuthPage();
       }
     }
 
