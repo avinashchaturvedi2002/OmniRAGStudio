@@ -875,7 +875,7 @@
 
         <!-- Optional BYOK — collapsible -->
         <div class="border border-slate-200 rounded-xl overflow-hidden">
-          <button type="button" onclick="toggleByokSection()" class="w-full flex items-center justify-between px-4 py-3 bg-slate-50 hover:bg-slate-100 transition text-left">
+          <button type="button" id="byokToggleButton" onclick="toggleByokSection()" aria-controls="byokSection" aria-expanded="false" class="w-full flex items-center justify-between px-4 py-3 bg-slate-50 hover:bg-slate-100 transition text-left">
             <div class="flex items-center gap-2">
               <span class="text-sm">🔑</span>
               <div>
@@ -887,7 +887,7 @@
           </button>
           <div id="byokSection" class="hidden px-4 pb-4 pt-3 space-y-3 bg-white border-t border-slate-100">
             <p class="text-[11px] text-slate-500 leading-relaxed">
-              Add your own keys to skip free-tier limits entirely. Your keys are AES-encrypted before storage and never logged.
+              Add all three keys to skip free-tier limits entirely, or leave them blank to use the free tier. Your keys are AES-encrypted before storage and never logged.
               Get a free Gemini key at <a href="https://aistudio.google.com" target="_blank" class="text-blue-600 underline">aistudio.google.com</a>
               and a free Jina key at <a href="https://jina.ai" target="_blank" class="text-blue-600 underline">jina.ai</a>.
             </p>
@@ -1405,6 +1405,12 @@ This policy applies to all full-time regular employees, contractors, and interns
       }
     }
     function closeNewProjectModal() { document.getElementById("newProjectModal").classList.add("hidden"); }
+    function toggleByokSection() {
+      const section = document.getElementById("byokSection");
+      const expanded = section.classList.toggle("hidden") === false;
+      document.getElementById("byokToggleButton").setAttribute("aria-expanded", String(expanded));
+      document.getElementById("byokToggleIcon").textContent = expanded ? "▲ Hide" : "▼ Show";
+    }
 
     document.getElementById("newProjectForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1415,11 +1421,6 @@ This policy applies to all full-time regular employees, contractors, and interns
       const jinaApiKey = document.getElementById("newProjJinaKey").value.trim();
       const mongoDbUri = document.getElementById("newProjMongoUri").value.trim();
       const mongoDbDatabase = document.getElementById("newProjMongoDb").value.trim();
-
-      if (!geminiApiKey || !jinaApiKey || !mongoDbUri) {
-        alert("Gemini API Key, Jina AI API Key, and MongoDB URI are all required.");
-        return;
-      }
 
       try {
         const data = await apiRequest("/api/projects", {
