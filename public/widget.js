@@ -30,8 +30,8 @@
 
   let widgetTitle =
     currentScript?.getAttribute("data-title") || "AI Assistant";
-  let primaryColor =
-    currentScript?.getAttribute("data-color") || "#2563eb";
+  const colorOverride = currentScript?.getAttribute("data-color") || null;
+  let primaryColor = colorOverride || "#2563eb";
   let welcomeMessage =
     currentScript?.getAttribute("data-welcome") ||
     "Hello! How can I help you today?";
@@ -463,7 +463,8 @@
           widgetTitle = cfg.widgetConfig.title;
           titleEl.textContent = widgetTitle;
         }
-        if (cfg.widgetConfig?.primaryColor) {
+        // data-color on the embed <script> tag takes priority over server config
+        if (cfg.widgetConfig?.primaryColor && !colorOverride) {
           primaryColor = cfg.widgetConfig.primaryColor;
           document.documentElement.style.setProperty("--rag-primary", primaryColor);
         }
