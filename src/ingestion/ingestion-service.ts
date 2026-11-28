@@ -64,6 +64,7 @@ export class IngestionService {
       strategy: options?.strategy,
       provider: options?.provider,
       prompt: options?.prompt,
+      geminiApiKey: options?.geminiApiKey, // forward BYOK Gemini key so vision conversion works
     });
     const markdown = conversion.markdown;
 
@@ -187,6 +188,7 @@ export class IngestionService {
       strategy: options?.strategy,
       provider: options?.provider,
       prompt: options?.prompt,
+      geminiApiKey: options?.geminiApiKey, // forward BYOK Gemini key so vision conversion works
     });
     const markdown = conversion.markdown;
 
