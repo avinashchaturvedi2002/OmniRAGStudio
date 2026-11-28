@@ -814,7 +814,7 @@
 
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1">Email Address</label>
-            <input type="email" id="authEmail" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="name@company.com" required value="admin@campus.edu">
+            <input type="email" id="authEmail" class="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-blue-500" placeholder="name@company.com" required>
           </div>
 
           <div>
@@ -1984,7 +1984,7 @@ This policy applies to all full-time regular employees, contractors, and interns
         document.getElementById("headerStatusText").textContent = "Offline";
       });
 
-      // 2. Check existing token or perform auto demo login
+      // 2. Check existing token; if not signed in, prompt authentication instead of auto-logging into Campus Admin
       if (authToken) {
         try {
           const data = await apiRequest("/api/auth/me");
@@ -2000,25 +2000,12 @@ This policy applies to all full-time regular employees, contractors, and interns
         }
       }
 
-      // If no valid user token, auto-login with demo account for instant out-of-the-box evaluation
-      if (!authToken) {
-        try {
-          const data = await apiRequest("/api/auth/login", {
-            method: "POST",
-            body: JSON.stringify({ email: "admin@campus.edu", password: "Password123" }),
-          });
-          if (data && data.token) {
-            authToken = data.token;
-            currentUser = data.user;
-            localStorage.setItem("rag_auth_token", authToken);
-          }
-        } catch (e) {
-          console.warn("Auto demo login:", e.message);
-        }
-      }
-
       renderUserStatus();
-      await loadProjects();
+      if (authToken) {
+        await loadProjects();
+      } else {
+        openAuthModal();
+      }
     }
 
     initApp();
