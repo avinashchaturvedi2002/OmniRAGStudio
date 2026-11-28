@@ -12,14 +12,29 @@
  *
  * Configure via .env:
  *   GEMINI_API_KEY=your_key_here
- *   GEMINI_VISION_MODEL=gemini-2.0-flash          (default)
- *   GEMINI_CHAT_MODEL=gemini-2.0-flash            (default)
  */
 
 import { GoogleGenAI } from "@google/genai";
 
-const DEFAULT_VISION_MODEL = "gemini-2.0-flash";
-const DEFAULT_CHAT_MODEL   = "gemini-2.0-flash";
+const VISION_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3.1-pro-preview",
+  "gemini-2.5-flash",
+  "gemini-2.5-pro",
+] as const;
+const CHAT_MODELS = [
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+] as const;
 
 function isLlmDebugEnabled(): boolean {
   return process.env.LLM_DEBUG?.trim().toLowerCase() === "true";
@@ -32,6 +47,20 @@ function describeGeminiError(error: unknown, apiKeyOverride?: string): string {
       : String(error);
   const apiKey = apiKeyOverride?.trim() || process.env.GEMINI_API_KEY?.trim();
   return apiKey ? details.replaceAll(apiKey, "[REDACTED]") : details;
+}
+
+function isDailyQuotaError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : String(error);
+  const hasRateLimitStatus =
+    (typeof error === "object" &&
+      error !== null &&
+      "status" in error &&
+      Number(error.status) === 429) ||
+    /\b429\b|RESOURCE_EXHAUSTED/i.test(message);
+  return hasRateLimitStatus && /per[\s_-]*day|daily/i.test(message);
 }
 
 function buildClient(apiKeyOverride?: string): GoogleGenAI | null {
@@ -52,24 +81,60 @@ export async function geminiConvertImageToMarkdown(
   const ai = buildClient(apiKeyOverride);
   if (!ai) throw new Error("GEMINI_API_KEY is not set.");
 
-  const model = process.env.GEMINI_VISION_MODEL || DEFAULT_VISION_MODEL;
   const b64 = imageBuffer.toString("base64");
+  const debug = isLlmDebugEnabled();
+  let md = "";
 
-  const response = await ai.models.generateContent({
-    model,
-    contents: [
-      {
-        role: "user",
-        parts: [
-          { text: `${systemPrompt}\n\nDigitize this document (${fileName}) into structured Markdown:` },
-          { inlineData: { data: b64, mimeType } },
+  for (let index = 0; index < VISION_MODELS.length; index++) {
+    const model = VISION_MODELS[index]!;
+    const startedAt = Date.now();
+
+    if (debug) {
+      console.info(`[Gemini] Vision request started (model=${model}).`);
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [
+          {
+            role: "user",
+            parts: [
+              { text: `${systemPrompt}\n\nDigitize this document (${fileName}) into structured Markdown:` },
+              { inlineData: { data: b64, mimeType } },
+            ],
+          },
         ],
-      },
-    ],
-    config: { temperature: 0.1 },
-  });
+        config: { temperature: 0.1 },
+      });
 
-  let md = response.text ?? "";
+      md = response.text ?? "";
+      if (debug) {
+        console.info(
+          `[Gemini] Vision request succeeded (model=${model}, elapsedMs=${Date.now() - startedAt}, ` +
+          `textChars=${md.length}).`
+        );
+      }
+      break;
+    } catch (error) {
+      if (debug) {
+        console.error(
+          `[Gemini] Vision request failed (model=${model}, elapsedMs=${Date.now() - startedAt}): ` +
+          describeGeminiError(error, apiKeyOverride)
+        );
+      }
+
+      if (!isDailyQuotaError(error) || index === VISION_MODELS.length - 1) {
+        throw error;
+      }
+
+      if (debug) {
+        console.warn(
+          `[Gemini] Daily quota reached for ${model}; trying ${VISION_MODELS[index + 1]}.`
+        );
+      }
+    }
+  }
 
   // Strip any accidental code fences the model might wrap output in
   if (md.startsWith("```markdown")) md = md.slice("```markdown".length);
@@ -88,40 +153,54 @@ export async function geminiGenerate(
   const ai = buildClient(apiKeyOverride);
   if (!ai) throw new Error("GEMINI_API_KEY is not set.");
 
-  const model = process.env.GEMINI_CHAT_MODEL || DEFAULT_CHAT_MODEL;
   const debug = isLlmDebugEnabled();
-  const startedAt = Date.now();
 
-  if (debug) {
-    console.info(`[Gemini] Request started (model=${model}).`);
+  for (let index = 0; index < CHAT_MODELS.length; index++) {
+    const model = CHAT_MODELS[index]!;
+    const startedAt = Date.now();
+
+    if (debug) {
+      console.info(`[Gemini] Request started (model=${model}).`);
+    }
+
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: [{ role: "user", parts: [{ text: prompt }] }],
+        config: { temperature: 0.2 },
+      });
+
+      const text = response.text ?? "";
+      if (debug) {
+        console.info(
+          `[Gemini] Request succeeded (model=${model}, elapsedMs=${Date.now() - startedAt}, ` +
+          `textChars=${text.length}, finishReason=${response.candidates?.[0]?.finishReason ?? "unknown"}, ` +
+          `inputTokens=${response.usageMetadata?.promptTokenCount ?? "unknown"}, ` +
+          `outputTokens=${response.usageMetadata?.candidatesTokenCount ?? "unknown"}).`
+        );
+      }
+      return text;
+    } catch (error) {
+      if (debug) {
+        console.error(
+          `[Gemini] Request failed (model=${model}, elapsedMs=${Date.now() - startedAt}): ` +
+          describeGeminiError(error, apiKeyOverride)
+        );
+      }
+
+      if (!isDailyQuotaError(error) || index === CHAT_MODELS.length - 1) {
+        throw error;
+      }
+
+      if (debug) {
+        console.warn(
+          `[Gemini] Daily quota reached for ${model}; trying ${CHAT_MODELS[index + 1]}.`
+        );
+      }
+    }
   }
 
-  try {
-    const response = await ai.models.generateContent({
-      model,
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      config: { temperature: 0.2 },
-    });
-
-    const text = response.text ?? "";
-    if (debug) {
-      console.info(
-        `[Gemini] Request succeeded (model=${model}, elapsedMs=${Date.now() - startedAt}, ` +
-        `textChars=${text.length}, finishReason=${response.candidates?.[0]?.finishReason ?? "unknown"}, ` +
-        `inputTokens=${response.usageMetadata?.promptTokenCount ?? "unknown"}, ` +
-        `outputTokens=${response.usageMetadata?.candidatesTokenCount ?? "unknown"}).`
-      );
-    }
-    return text;
-  } catch (error) {
-    if (debug) {
-      console.error(
-        `[Gemini] Request failed (model=${model}, elapsedMs=${Date.now() - startedAt}): ` +
-        describeGeminiError(error, apiKeyOverride)
-      );
-    }
-    throw error;
-  }
+  throw new Error("Gemini chat model list is empty.");
 }
 
 // ─── Availability check ───────────────────────────────────────────────────────
