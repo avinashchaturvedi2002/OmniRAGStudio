@@ -31,12 +31,18 @@ import { createProjectRouter } from "./routes/project.routes.js";
 import { createProjectIngestionRouter } from "./routes/project-ingestion.routes.js";
 import { createWidgetChatRouter } from "./routes/widget-chat.routes.js";
 import { createIngestionRouter } from "./routes/ingestions.routes.js";
+import { createRateLimiter } from "./middleware/rate-limit.js";
+import {
+  MissingByokConfigError,
+  resolveProjectExecutionContext,
+} from "./projects/byok-context.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
 
 const app = express();
+app.set("trust proxy", 1);
 
 // 1. Cross-Origin Resource Sharing (CORS)
 // Critical for embeddable chatbot widgets running across arbitrary client domains
@@ -244,15 +250,22 @@ async function startServer() {
   app.use("/api/projects", createProjectIngestionRouter(ingestionService, repository, projectRepo, userRepo));
 
   // 4. Public Embeddable Widget & v1 Chat API (Origin checking + token validation)
-  app.use("/api/v1", createWidgetChatRouter(ragService, projectRepo));
+  app.use("/api/v1", createWidgetChatRouter(ragService, projectRepo, repository));
 
   // 5. Backwards-compatibility routes for single-tenant college demo
   const ingestionRouter = createIngestionRouter(ingestionService, repository);
   app.use("/api/knowledge-bases", ingestionRouter);
   app.use("/api", ingestionRouter);
 
+  const demoChatLimiter = createRateLimiter({
+    keyPrefix: "demo-chat",
+    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000),
+    max: Number(process.env.RATE_LIMIT_CHAT_MAX || 20),
+    message: "Chat rate limit exceeded. Please wait a moment before sending more messages.",
+  });
+
   // College demo chat endpoint (defaults to college-demo project)
-  app.post("/api/chat", async (req, res) => {
+  app.post("/api/chat", demoChatLimiter, async (req, res) => {
     const { query, knowledgeBaseId, projectId } = req.body ?? {};
 
     if (typeof query !== "string" || !query.trim()) {
@@ -265,16 +278,33 @@ async function startServer() {
     try {
       const targetProject = projectId || "college-demo";
       const project = await projectRepo.findById(targetProject);
-      const personaPrompt = project?.aiPersona?.systemPrompt;
+      if (!project) {
+        res.status(404).json({ error: `Project "${targetProject}" not found.` });
+        return;
+      }
+
+      const executionContext = await resolveProjectExecutionContext(
+        project,
+        repository
+      );
+      const personaPrompt = project.aiPersona?.systemPrompt;
 
       const result = await ragService.answer(
         query.trim(),
         knowledgeBaseId,
         targetProject,
-        personaPrompt
+        personaPrompt,
+        executionContext
       );
       res.json(result);
     } catch (error: any) {
+      if (error instanceof MissingByokConfigError) {
+        res.status(400).json({
+          error: error.message,
+          missingByokFields: error.missingFields,
+        });
+        return;
+      }
       console.error("RAG chat request failed:", error);
       res.status(500).json({
         error: "Failed to process the question.",
@@ -291,6 +321,13 @@ async function startServer() {
       res: express.Response,
       _next: express.NextFunction
     ) => {
+      if (err?.code === "LIMIT_FILE_SIZE") {
+        const maxMb = Math.max(1, Number(process.env.MAX_UPLOAD_SIZE_MB || 10));
+        res.status(413).json({
+          error: `File exceeds the ${maxMb} MB upload limit.`,
+        });
+        return;
+      }
       console.error("Unhandled error:", err);
       res.status(err.status || 500).json({
         error: err.message || "An unexpected error occurred",

@@ -9,7 +9,74 @@ import {
   type AuthenticatedRequest,
 } from "../auth/auth-middleware.js";
 import { DOMAIN_PRESETS } from "../projects/domain-presets.js";
-import type { Project, ProjectCategory } from "../types/project.js";
+import type { Project, ProjectByokConfig, ProjectCategory } from "../types/project.js";
+import { encryptSecret, decryptSecret } from "../auth/crypto-utils.js";
+import { getTenantChunkRepository } from "../db/mongodb.js";
+import { sanitizeProjectForResponse } from "../projects/byok-context.js";
+
+function buildByokConfig(
+  input: Record<string, any> | undefined,
+  existing?: ProjectByokConfig
+): ProjectByokConfig | undefined {
+  if (!input || typeof input !== "object") {
+    return existing;
+  }
+
+  const next: ProjectByokConfig = { ...(existing || {}) };
+
+  const applyKey = (
+    raw: unknown,
+    field: "geminiApiKeyEncrypted" | "jinaApiKeyEncrypted" | "mongoDbUriEncrypted",
+    isMongoUri = false
+  ) => {
+    if (raw === undefined) return;
+    if (raw === null || raw === "") {
+      delete next[field];
+      return;
+    }
+    if (typeof raw !== "string") return;
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      delete next[field];
+      return;
+    }
+    if (
+      isMongoUri &&
+      !trimmed.startsWith("mongodb://") &&
+      !trimmed.startsWith("mongodb+srv://")
+    ) {
+      throw new Error(
+        "mongoDbUri must start with mongodb:// or mongodb+srv://"
+      );
+    }
+    next[field] = encryptSecret(trimmed);
+  };
+
+  applyKey(input.geminiApiKey, "geminiApiKeyEncrypted");
+  applyKey(input.jinaApiKey, "jinaApiKeyEncrypted");
+  applyKey(input.mongoDbUri, "mongoDbUriEncrypted", true);
+
+  if (input.mongoDbDatabase !== undefined) {
+    if (typeof input.mongoDbDatabase === "string" && input.mongoDbDatabase.trim()) {
+      next.mongoDbDatabase = input.mongoDbDatabase.trim();
+    } else {
+      delete next.mongoDbDatabase;
+    }
+  }
+
+  return next;
+}
+
+async function resolveStatsRepo(
+  project: Project,
+  defaultRepo: ChunkRepository
+): Promise<ChunkRepository> {
+  if (!project.byok?.mongoDbUriEncrypted) {
+    return defaultRepo;
+  }
+  const uri = decryptSecret(project.byok.mongoDbUriEncrypted);
+  return getTenantChunkRepository(uri, project.byok.mongoDbDatabase);
+}
 
 export function createProjectRouter(
   projectRepo: ProjectRepository,
@@ -28,18 +95,24 @@ export function createProjectRouter(
     try {
       const projects = await projectRepo.findByUserId(req.user!.id);
       
-      // Enrich with live chunk/doc counts
+      // Enrich with live chunk/doc counts (and strip raw/encrypted BYOK secrets)
       const enriched = await Promise.all(
         projects.map(async (p) => {
-          const stats = await chunkRepo.getStats(p.id);
-          return {
+          let stats = { totalDocuments: 0, totalChunks: 0 };
+          try {
+            const repo = await resolveStatsRepo(p, chunkRepo);
+            stats = await repo.getStats(p.id);
+          } catch {
+            // Tenant DB may not be reachable yet; return zeroed stats
+          }
+          return sanitizeProjectForResponse({
             ...p,
             stats: {
               documentCount: stats.totalDocuments,
               chunkCount: stats.totalChunks,
               totalQueries: p.stats?.totalQueries || 0,
             },
-          };
+          });
         })
       );
 
@@ -52,7 +125,17 @@ export function createProjectRouter(
   // Create new project
   router.post("/", async (req: AuthenticatedRequest, res, next) => {
     try {
-      const { name, category, description, customPrompt } = req.body || {};
+      const {
+        name,
+        category,
+        description,
+        customPrompt,
+        byok,
+        geminiApiKey,
+        jinaApiKey,
+        mongoDbUri,
+        mongoDbDatabase,
+      } = req.body || {};
 
       if (!name || typeof name !== "string") {
         res.status(400).json({ error: "Project name is required." });
@@ -65,6 +148,20 @@ export function createProjectRouter(
 
       const projectId = "proj_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
       const now = new Date().toISOString();
+
+      let byokConfig: ProjectByokConfig | undefined;
+      try {
+        byokConfig = buildByokConfig({
+          ...(typeof byok === "object" && byok ? byok : {}),
+          ...(geminiApiKey !== undefined ? { geminiApiKey } : {}),
+          ...(jinaApiKey !== undefined ? { jinaApiKey } : {}),
+          ...(mongoDbUri !== undefined ? { mongoDbUri } : {}),
+          ...(mongoDbDatabase !== undefined ? { mongoDbDatabase } : {}),
+        });
+      } catch (validationErr: any) {
+        res.status(400).json({ error: validationErr.message });
+        return;
+      }
 
       const newProject: Project = {
         id: projectId,
@@ -83,6 +180,7 @@ export function createProjectRouter(
           publicToken: "pk_live_" + crypto.randomBytes(16).toString("hex"),
           secretKey: "sk_live_" + crypto.randomBytes(24).toString("hex"),
         },
+        ...(byokConfig ? { byok: byokConfig } : {}),
         stats: {
           documentCount: 0,
           chunkCount: 0,
@@ -93,7 +191,10 @@ export function createProjectRouter(
       };
 
       const created = await projectRepo.createProject(newProject);
-      res.status(201).json({ message: "Project created successfully.", project: created });
+      res.status(201).json({
+        message: "Project created successfully.",
+        project: sanitizeProjectForResponse(created),
+      });
     } catch (err) {
       next(err);
     }
@@ -102,26 +203,44 @@ export function createProjectRouter(
   // Get project details
   router.get("/:projectId", requireProjectAccess, async (req: AuthenticatedRequest, res, next) => {
     try {
-      const stats = await chunkRepo.getStats(req.project!.id);
+      let stats = { totalDocuments: 0, totalChunks: 0 };
+      try {
+        const repo = await resolveStatsRepo(req.project!, chunkRepo);
+        stats = await repo.getStats(req.project!.id);
+      } catch {
+        // Tenant DB may not be reachable yet
+      }
       res.json({
-        project: {
+        project: sanitizeProjectForResponse({
           ...req.project!,
           stats: {
             documentCount: stats.totalDocuments,
             chunkCount: stats.totalChunks,
             totalQueries: req.project!.stats?.totalQueries || 0,
           },
-        },
+        }),
       });
     } catch (err) {
       next(err);
     }
   });
 
-  // Update project settings (AI Persona, Ingestion Prompt, Widget styling, allowed domains)
+  // Update project settings (AI Persona, Ingestion Prompt, Widget styling, allowed domains, BYOK)
   router.put("/:projectId", requireProjectAccess, async (req: AuthenticatedRequest, res, next) => {
     try {
-      const { name, description, ingestionPrompt, aiPersona, widgetConfig, category } = req.body || {};
+      const {
+        name,
+        description,
+        ingestionPrompt,
+        aiPersona,
+        widgetConfig,
+        category,
+        byok,
+        geminiApiKey,
+        jinaApiKey,
+        mongoDbUri,
+        mongoDbDatabase,
+      } = req.body || {};
       const updateData: Partial<Project> = {};
 
       if (name && typeof name === "string") updateData.name = name.trim();
@@ -143,10 +262,60 @@ export function createProjectRouter(
         };
       }
 
+      if (
+        byok !== undefined ||
+        geminiApiKey !== undefined ||
+        jinaApiKey !== undefined ||
+        mongoDbUri !== undefined ||
+        mongoDbDatabase !== undefined
+      ) {
+        try {
+          updateData.byok = buildByokConfig(
+            {
+              ...(typeof byok === "object" && byok ? byok : {}),
+              ...(geminiApiKey !== undefined ? { geminiApiKey } : {}),
+              ...(jinaApiKey !== undefined ? { jinaApiKey } : {}),
+              ...(mongoDbUri !== undefined ? { mongoDbUri } : {}),
+              ...(mongoDbDatabase !== undefined ? { mongoDbDatabase } : {}),
+            },
+            req.project!.byok
+          );
+        } catch (validationErr: any) {
+          res.status(400).json({ error: validationErr.message });
+          return;
+        }
+      }
+
       await projectRepo.updateProject(req.project!.id, updateData);
       const updated = await projectRepo.findById(req.project!.id);
 
-      res.json({ message: "Project updated successfully.", project: updated });
+      res.json({
+        message: "Project updated successfully.",
+        project: updated ? sanitizeProjectForResponse(updated) : null,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // Dedicated BYOK credentials update endpoint
+  router.put("/:projectId/byok", requireProjectAccess, async (req: AuthenticatedRequest, res, next) => {
+    try {
+      let nextByok: ProjectByokConfig | undefined;
+      try {
+        nextByok = buildByokConfig(req.body || {}, req.project!.byok);
+      } catch (validationErr: any) {
+        res.status(400).json({ error: validationErr.message });
+        return;
+      }
+
+      await projectRepo.updateProject(req.project!.id, { byok: nextByok });
+      const updated = await projectRepo.findById(req.project!.id);
+
+      res.json({
+        message: "BYOK credentials saved securely.",
+        project: updated ? sanitizeProjectForResponse(updated) : null,
+      });
     } catch (err) {
       next(err);
     }
@@ -156,7 +325,13 @@ export function createProjectRouter(
   router.delete("/:projectId", requireProjectAccess, async (req: AuthenticatedRequest, res, next) => {
     try {
       const projectId = req.project!.id;
-      const purgeStats = await chunkRepo.deleteProjectData(projectId);
+      let purgeStats = { deletedChunks: 0, deletedDocuments: 0 };
+      try {
+        const repo = await resolveStatsRepo(req.project!, chunkRepo);
+        purgeStats = await repo.deleteProjectData(projectId);
+      } catch {
+        // Proceed with deleting project record even if tenant DB is unreachable
+      }
       await projectRepo.deleteProject(projectId);
 
       res.json({

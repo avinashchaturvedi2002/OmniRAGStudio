@@ -1,5 +1,5 @@
 import type { SearchResult } from "../types/retireval.js";
-import type { Reranker } from "./reranker.js";
+import type { Reranker, RerankOptions } from "./reranker.js";
 import { OllamaClient } from "../llm/ollama-client.js";
 import type { RelevanceResponse } from "../types/relevance.js";
 
@@ -11,7 +11,8 @@ export class LlmReranker implements Reranker {
     
 async rerank(
     query: string,
-    results: SearchResult[]
+    results: SearchResult[],
+    options?: RerankOptions
 ): Promise<SearchResult[]> {
     if (results.length === 0) {
         return [];
@@ -19,7 +20,7 @@ async rerank(
 
     try {
         const prompt = this.buildPrompt(query, results);
-        const response = await this.llm.generate(prompt);
+        const response = await this.llm.generate(prompt, options?.geminiApiKey);
         const parsed = this.parseResponse(response);
 
         const filtered: SearchResult[] = [];

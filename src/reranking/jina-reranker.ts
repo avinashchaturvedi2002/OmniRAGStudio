@@ -1,5 +1,5 @@
 import type { SearchResult } from "../types/retireval.js";
-import type { Reranker } from "./reranker.js";
+import type { Reranker, RerankOptions } from "./reranker.js";
 
 interface JinaRerankResultItem {
   index: number;
@@ -16,7 +16,7 @@ const JINA_RERANK_URL = "https://api.jina.ai/v1/rerank";
  * Reranker backed by the Jina AI Rerank API (`jina-reranker-v3.5`).
  */
 export class JinaReranker implements Reranker {
-  private readonly apiKey: string;
+  private readonly defaultApiKey: string | undefined;
   private readonly model: string;
   private readonly topN: number;
 
@@ -25,27 +25,30 @@ export class JinaReranker implements Reranker {
     model: string = process.env.JINA_RERANK_MODEL || "jina-reranker-v3.5",
     topN: number = Number(process.env.JINA_RERANK_TOP_N || 5)
   ) {
-    if (!apiKey || !apiKey.trim()) {
-      throw new Error("JINA_API_KEY is required when RERANKER_PROVIDER=jina");
-    }
-    this.apiKey = apiKey.trim();
+    this.defaultApiKey = apiKey?.trim() || undefined;
     this.model = model;
     this.topN = Number.isFinite(topN) && topN > 0 ? Math.floor(topN) : 5;
   }
 
   async rerank(
     query: string,
-    results: SearchResult[]
+    results: SearchResult[],
+    options?: RerankOptions
   ): Promise<SearchResult[]> {
     if (results.length === 0) {
       return [];
+    }
+
+    const apiKey = options?.jinaApiKey?.trim() || this.defaultApiKey;
+    if (!apiKey) {
+      throw new Error("JINA_API_KEY is required when RERANKER_PROVIDER=jina");
     }
 
     const response = await fetch(JINA_RERANK_URL, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${this.apiKey}`,
+        Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
         model: this.model,

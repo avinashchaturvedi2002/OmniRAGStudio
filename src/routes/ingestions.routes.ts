@@ -4,6 +4,7 @@ import multer from "multer";
 import path from "node:path";
 import type { IngestionService } from "../ingestion/ingestion-service.js";
 import type { ChunkRepository } from "../db/chunk-repository.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 
 const allowedExtensions = new Set([
   ".pdf",
@@ -26,10 +27,16 @@ const allowedExtensions = new Set([
   ".webp",
 ]);
 
+const maxUploadSizeMb = Math.max(
+  1,
+  Number(process.env.MAX_UPLOAD_SIZE_MB || 10)
+);
+const maxUploadSizeBytes = maxUploadSizeMb * 1024 * 1024;
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 25 * 1024 * 1024, // 25 MB
+    fileSize: maxUploadSizeBytes,
     files: 1,
   },
   fileFilter: (_req, file, callback) => {
@@ -50,10 +57,17 @@ export function createIngestionRouter(
   repository: ChunkRepository
 ): ExpressRouter {
   const router = Router();
+  const ingestLimiter = createRateLimiter({
+    keyPrefix: "legacy-ingest",
+    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000),
+    max: Number(process.env.RATE_LIMIT_INGEST_MAX || 5),
+    message: "Upload rate limit exceeded. Please wait a minute before uploading more documents.",
+  });
 
   // 1. Upload and Ingest a College Notice / Document
   router.post(
     "/:knowledgeBaseId/documents",
+    ingestLimiter,
     upload.single("file"),
     async (req, res, next) => {
       try {

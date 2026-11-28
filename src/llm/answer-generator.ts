@@ -7,7 +7,8 @@ export class AnswerGenerator {
   async generate(
     query: string,
     chunks: SearchResult[],
-    customSystemPrompt?: string
+    customSystemPrompt?: string,
+    geminiApiKey?: string
   ): Promise<string> {
     if (chunks.length === 0) {
       return "I couldn't find enough relevant information in the knowledge base to answer that question.";
@@ -51,7 +52,7 @@ ANSWER:
 `.trim();
 
     try {
-      return await this.llm.generate(prompt);
+      return await this.llm.generate(prompt, geminiApiKey);
     } catch (err: any) {
       console.warn(
         "LLM answer generation failed; returning synthesized context answer:",

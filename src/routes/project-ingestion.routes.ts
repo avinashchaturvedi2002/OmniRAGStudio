@@ -10,6 +10,11 @@ import {
   createProjectAccessMiddleware,
   type AuthenticatedRequest,
 } from "../auth/auth-middleware.js";
+import {
+  MissingByokConfigError,
+  resolveProjectExecutionContext,
+} from "../projects/byok-context.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 
 const allowedExtensions = new Set([
   ".pdf",
@@ -32,10 +37,16 @@ const allowedExtensions = new Set([
   ".webp",
 ]);
 
+const maxUploadSizeMb = Math.max(
+  1,
+  Number(process.env.MAX_UPLOAD_SIZE_MB || 10)
+);
+const maxUploadSizeBytes = maxUploadSizeMb * 1024 * 1024;
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 25 * 1024 * 1024, // 25 MB
+    fileSize: maxUploadSizeBytes,
     files: 1,
   },
   fileFilter: (_req, file, callback) => {
@@ -61,12 +72,24 @@ export function createProjectIngestionRouter(
   const requireAuth = createAuthMiddleware(userRepo);
   const requireProjectAccess = createProjectAccessMiddleware(projectRepo);
 
+  const ingestLimiter = createRateLimiter({
+    keyPrefix: "project-ingest",
+    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000),
+    max: Number(process.env.RATE_LIMIT_INGEST_MAX || 5),
+    keyGenerator: (req) => {
+      const authReq = req as AuthenticatedRequest;
+      return authReq.user?.id || req.ip || "unknown";
+    },
+    message: "Upload rate limit exceeded. Please wait a minute before uploading more documents.",
+  });
+
   router.use(requireAuth);
 
   // 1. Upload & Ingest a Document into this Project (using dynamic project domain prompt)
   router.post(
     "/:projectId/documents",
     requireProjectAccess,
+    ingestLimiter,
     upload.single("file"),
     async (req: AuthenticatedRequest, res, next) => {
       try {
@@ -77,6 +100,10 @@ export function createProjectIngestionRouter(
         }
 
         const project = req.project!;
+        const executionContext = await resolveProjectExecutionContext(
+          project,
+          chunkRepo
+        );
         const strategy = req.body.strategy as any;
         const category = (req.body.category as string) || project.category;
         const title = req.body.title as string | undefined;
@@ -91,6 +118,9 @@ export function createProjectIngestionRouter(
           category,
           title,
           prompt,
+          geminiApiKey: executionContext.geminiApiKey,
+          jinaApiKey: executionContext.jinaApiKey,
+          repository: executionContext.chunkRepository,
         });
 
         res.status(201).json({
@@ -98,6 +128,13 @@ export function createProjectIngestionRouter(
           ...result,
         });
       } catch (err) {
+        if (err instanceof MissingByokConfigError) {
+          res.status(400).json({
+            error: err.message,
+            missingByokFields: err.missingFields,
+          });
+          return;
+        }
         next(err);
       }
     }
@@ -107,6 +144,7 @@ export function createProjectIngestionRouter(
   router.post(
     "/:projectId/preview",
     requireProjectAccess,
+    ingestLimiter,
     upload.single("file"),
     async (req: AuthenticatedRequest, res, next) => {
       try {
@@ -117,6 +155,10 @@ export function createProjectIngestionRouter(
         }
 
         const project = req.project!;
+        const executionContext = await resolveProjectExecutionContext(
+          project,
+          chunkRepo
+        );
         const strategy = req.body.strategy as any;
         const category = (req.body.category as string) || project.category;
         const title = req.body.title as string | undefined;
@@ -129,6 +171,9 @@ export function createProjectIngestionRouter(
           category,
           title,
           prompt,
+          geminiApiKey: executionContext.geminiApiKey,
+          jinaApiKey: executionContext.jinaApiKey,
+          repository: executionContext.chunkRepository,
         });
 
         res.status(200).json({
@@ -136,6 +181,13 @@ export function createProjectIngestionRouter(
           ...result,
         });
       } catch (err) {
+        if (err instanceof MissingByokConfigError) {
+          res.status(400).json({
+            error: err.message,
+            missingByokFields: err.missingFields,
+          });
+          return;
+        }
         next(err);
       }
     }
@@ -147,13 +199,27 @@ export function createProjectIngestionRouter(
     requireProjectAccess,
     async (req: AuthenticatedRequest, res, next) => {
       try {
-        const docs = await chunkRepo.getDocuments(undefined, req.project!.id);
+        const executionContext = await resolveProjectExecutionContext(
+          req.project!,
+          chunkRepo
+        );
+        const docs = await executionContext.chunkRepository.getDocuments(
+          undefined,
+          req.project!.id
+        );
         res.json({
           projectId: req.project!.id,
           count: docs.length,
           documents: docs,
         });
       } catch (err) {
+        if (err instanceof MissingByokConfigError) {
+          res.status(400).json({
+            error: err.message,
+            missingByokFields: err.missingFields,
+          });
+          return;
+        }
         next(err);
       }
     }
@@ -172,7 +238,14 @@ export function createProjectIngestionRouter(
           return;
         }
 
-        const chunks = await chunkRepo.getChunksByDocumentId(documentId, req.project!.id);
+        const executionContext = await resolveProjectExecutionContext(
+          req.project!,
+          chunkRepo
+        );
+        const chunks = await executionContext.chunkRepository.getChunksByDocumentId(
+          documentId,
+          req.project!.id
+        );
         res.json({
           documentId,
           projectId: req.project!.id,
@@ -190,6 +263,13 @@ export function createProjectIngestionRouter(
           })),
         });
       } catch (err) {
+        if (err instanceof MissingByokConfigError) {
+          res.status(400).json({
+            error: err.message,
+            missingByokFields: err.missingFields,
+          });
+          return;
+        }
         next(err);
       }
     }
@@ -208,7 +288,14 @@ export function createProjectIngestionRouter(
           return;
         }
 
-        const result = await chunkRepo.deleteDocument(documentId, req.project!.id);
+        const executionContext = await resolveProjectExecutionContext(
+          req.project!,
+          chunkRepo
+        );
+        const result = await executionContext.chunkRepository.deleteDocument(
+          documentId,
+          req.project!.id
+        );
         res.json({
           message: "Document deleted successfully.",
           projectId: req.project!.id,

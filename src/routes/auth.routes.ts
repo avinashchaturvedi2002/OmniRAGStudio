@@ -4,6 +4,7 @@ import { hashPassword, verifyPassword, createToken } from "../auth/auth-utils.js
 import type { UserRepository } from "../db/user-repository.js";
 import type { ProjectRepository } from "../db/project-repository.js";
 import { createAuthMiddleware, type AuthenticatedRequest } from "../auth/auth-middleware.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 
 export function createAuthRouter(
   userRepo: UserRepository,
@@ -12,8 +13,15 @@ export function createAuthRouter(
   const router = Router();
   const requireAuth = createAuthMiddleware(userRepo);
 
+  const authLimiter = createRateLimiter({
+    keyPrefix: "auth",
+    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000),
+    max: Number(process.env.RATE_LIMIT_AUTH_MAX || 10),
+    message: "Too many authentication attempts. Please wait a minute and try again.",
+  });
+
   // Register
-  router.post("/register", async (req, res, next) => {
+  router.post("/register", authLimiter, async (req, res, next) => {
     try {
       const { email, password, name, companyName } = req.body || {};
 
@@ -62,7 +70,7 @@ export function createAuthRouter(
   });
 
   // Login
-  router.post("/login", async (req, res, next) => {
+  router.post("/login", authLimiter, async (req, res, next) => {
     try {
       const { email, password } = req.body || {};
 

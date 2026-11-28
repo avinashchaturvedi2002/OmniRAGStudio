@@ -25,17 +25,17 @@ function isLlmDebugEnabled(): boolean {
   return process.env.LLM_DEBUG?.trim().toLowerCase() === "true";
 }
 
-function describeGeminiError(error: unknown): string {
+function describeGeminiError(error: unknown, apiKeyOverride?: string): string {
   const details =
     error instanceof Error
       ? `${error.name}: ${error.message}`
       : String(error);
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = apiKeyOverride?.trim() || process.env.GEMINI_API_KEY?.trim();
   return apiKey ? details.replaceAll(apiKey, "[REDACTED]") : details;
 }
 
-function buildClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+function buildClient(apiKeyOverride?: string): GoogleGenAI | null {
+  const apiKey = apiKeyOverride?.trim() || process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) return null;
   return new GoogleGenAI({ apiKey });
 }
@@ -46,9 +46,10 @@ export async function geminiConvertImageToMarkdown(
   imageBuffer: Buffer,
   mimeType: string,
   systemPrompt: string,
-  fileName: string
+  fileName: string,
+  apiKeyOverride?: string
 ): Promise<string> {
-  const ai = buildClient();
+  const ai = buildClient(apiKeyOverride);
   if (!ai) throw new Error("GEMINI_API_KEY is not set.");
 
   const model = process.env.GEMINI_VISION_MODEL || DEFAULT_VISION_MODEL;
@@ -80,8 +81,11 @@ export async function geminiConvertImageToMarkdown(
 
 // ─── Text generation: used by AnswerGenerator / OllamaClient fallback ────────
 
-export async function geminiGenerate(prompt: string): Promise<string> {
-  const ai = buildClient();
+export async function geminiGenerate(
+  prompt: string,
+  apiKeyOverride?: string
+): Promise<string> {
+  const ai = buildClient(apiKeyOverride);
   if (!ai) throw new Error("GEMINI_API_KEY is not set.");
 
   const model = process.env.GEMINI_CHAT_MODEL || DEFAULT_CHAT_MODEL;
@@ -113,7 +117,7 @@ export async function geminiGenerate(prompt: string): Promise<string> {
     if (debug) {
       console.error(
         `[Gemini] Request failed (model=${model}, elapsedMs=${Date.now() - startedAt}): ` +
-        describeGeminiError(error)
+        describeGeminiError(error, apiKeyOverride)
       );
     }
     throw error;
@@ -122,6 +126,6 @@ export async function geminiGenerate(prompt: string): Promise<string> {
 
 // ─── Availability check ───────────────────────────────────────────────────────
 
-export function isGeminiConfigured(): boolean {
-  return !!process.env.GEMINI_API_KEY?.trim();
+export function isGeminiConfigured(apiKeyOverride?: string): boolean {
+  return !!(apiKeyOverride?.trim() || process.env.GEMINI_API_KEY?.trim());
 }

@@ -3,6 +3,8 @@ import { ChunkRepository } from "../db/chunk-repository.js";
 import type { Reranker } from "../reranking/reranker.js";
 import { AnswerGenerator } from "../llm/answer-generator.js";
 
+import type { ProjectExecutionContext } from "../projects/byok-context.js";
+
 export interface RagSource {
   source: string;
   headingPath: string[];
@@ -29,19 +31,22 @@ export class RagService {
     query: string,
     knowledgeBaseId?: string,
     projectId?: string,
-    customSystemPrompt?: string
+    customSystemPrompt?: string,
+    context?: ProjectExecutionContext
   ): Promise<RagResponse> {
     if (!query.trim()) {
       throw new Error("Query cannot be empty");
     }
 
+    const activeRepo = context?.chunkRepository ?? this.repository;
+
     // 1. Embed the user's query
     const queryEmbedding = this.provider.embedQuery
-      ? await this.provider.embedQuery(query)
-      : await this.provider.embed(query);
+      ? await this.provider.embedQuery(query, context?.jinaApiKey)
+      : await this.provider.embed(query, undefined, context?.jinaApiKey);
 
     // 2. Retrieve candidate chunks with strict tenant isolation (projectId)
-    const candidates = await this.repository.search(
+    const candidates = await activeRepo.search(
       queryEmbedding,
       this.topK,
       knowledgeBaseId,
@@ -59,7 +64,10 @@ export class RagService {
     }
 
     // 3. Filter / rerank candidate chunks
-    const relevantChunks = await this.reranker.rerank(query, candidates);
+    const relevantChunks = await this.reranker.rerank(query, candidates, {
+      geminiApiKey: context?.geminiApiKey,
+      jinaApiKey: context?.jinaApiKey,
+    });
 
     // 4. Generate domain-tailored answer using retained chunks
     const chunksForAnswer =
@@ -67,7 +75,8 @@ export class RagService {
     const answer = await this.answerGenerator.generate(
       query,
       chunksForAnswer,
-      customSystemPrompt
+      customSystemPrompt,
+      context?.geminiApiKey
     );
 
     // 5. Return answer with citations

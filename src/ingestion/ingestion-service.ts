@@ -16,6 +16,8 @@ export interface IngestionOptions extends ConversionOptions {
   projectId?: string | undefined;
   userId?: string | undefined;
   prompt?: string | undefined;
+  jinaApiKey?: string | undefined;
+  repository?: ChunkRepository | undefined;
 }
 
 export interface IngestedChunkSummary {
@@ -113,7 +115,8 @@ export class IngestionService {
     const embeddedChunks = await embedChunks(
       chunks,
       this.provider,
-      "nano-em1"
+      "nano-em1",
+      options?.jinaApiKey
     );
 
     // Ensure embedded chunks carry the projectId
@@ -122,8 +125,10 @@ export class IngestionService {
       ec.metadata.projectId = projectId;
     }
 
+    const activeRepo = options?.repository ?? this.repository;
+
     // 6. Persist the chunks in MongoDB
-    await this.repository.insertChunks(embeddedChunks);
+    await activeRepo.insertChunks(embeddedChunks);
 
     // 7. Save document record
     const docRecord: DocumentRecord = {
@@ -142,7 +147,7 @@ export class IngestionService {
       strategyUsed: conversion.strategy,
       status: "processed",
     };
-    await this.repository.saveDocument(docRecord);
+    await activeRepo.saveDocument(docRecord);
 
     const chunkSummaries: IngestedChunkSummary[] = embeddedChunks.map((c) => ({
       id: c.id,

@@ -5,6 +5,7 @@ export interface ConversionOptions {
   strategy?: "auto" | "vision_llm" | "docling" | "text" | undefined;
   provider?: "auto" | "ollama" | "openai" | "gemini" | undefined;
   prompt?: string | undefined;
+  geminiApiKey?: string | undefined;
 }
 
 export interface ConversionResponse {
@@ -95,7 +96,7 @@ export async function convertFileToMarkdown(
   }
 
   // Direct Node.js fallback 1: Gemini Vision (recommended for production — free tier)
-  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+  const geminiKey = options?.geminiApiKey?.trim() || process.env.GEMINI_API_KEY?.trim();
   if (geminiKey && (ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".webp" || ext === ".pdf")) {
     try {
       const { geminiConvertImageToMarkdown } = await import("../llm/gemini-client.js");
@@ -103,7 +104,8 @@ export async function convertFileToMarkdown(
         file.buffer,
         file.mimetype || "image/jpeg",
         customPrompt,
-        file.originalname
+        file.originalname,
+        geminiKey
       );
       if (md) {
         return {

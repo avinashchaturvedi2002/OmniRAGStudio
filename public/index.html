@@ -630,6 +630,34 @@
             <p class="text-[11px] text-slate-500 mt-1">Instructs the LLM on tone, citation rules, and role behavior when answering user queries.</p>
           </div>
 
+          <!-- BYOK Credentials -->
+          <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+            <div class="flex items-center justify-between">
+              <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider">
+                🔑 Bring Your Own Keys (BYOK)
+              </label>
+              <span id="byokStatusSummary" class="text-[11px] text-slate-500">Leave blank to keep existing key</span>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Gemini API Key <span id="badgeGeminiKey" class="text-slate-400"></span></label>
+                <input type="password" id="settingGeminiKey" placeholder="AIza... (leave blank to keep)" class="w-full text-xs bg-white text-slate-800 px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">Jina AI API Key <span id="badgeJinaKey" class="text-slate-400"></span></label>
+                <input type="password" id="settingJinaKey" placeholder="jina_... (leave blank to keep)" class="w-full text-xs bg-white text-slate-800 px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">MongoDB URI <span id="badgeMongoUri" class="text-slate-400"></span></label>
+                <input type="password" id="settingMongoUri" placeholder="mongodb+srv://... (leave blank to keep)" class="w-full text-xs bg-white text-slate-800 px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 outline-none" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold text-slate-600 mb-1">MongoDB Database Name (optional)</label>
+                <input type="text" id="settingMongoDb" placeholder="rag_engine" class="w-full text-xs bg-white text-slate-800 px-3 py-2 rounded-lg border border-slate-300 focus:border-blue-500 outline-none" />
+              </div>
+            </div>
+          </div>
+
           <div class="flex justify-end gap-3 pt-2">
             <button 
               type="submit" 
@@ -1857,6 +1885,13 @@ This policy applies to all full-time regular employees, contractors, and interns
           document.getElementById("settingBotCategory").value = p.category || "college";
           document.getElementById("settingIngestionPrompt").value = p.ingestionPrompt || "";
           document.getElementById("settingSystemPrompt").value = p.aiPersona?.systemPrompt || "";
+          document.getElementById("settingGeminiKey").value = "";
+          document.getElementById("settingJinaKey").value = "";
+          document.getElementById("settingMongoUri").value = "";
+          document.getElementById("settingMongoDb").value = p.byokStatus?.mongoDbDatabase || "";
+          document.getElementById("badgeGeminiKey").textContent = p.byokStatus?.hasGeminiApiKey ? "(Configured)" : "(Not set)";
+          document.getElementById("badgeJinaKey").textContent = p.byokStatus?.hasJinaApiKey ? "(Configured)" : "(Not set)";
+          document.getElementById("badgeMongoUri").textContent = p.byokStatus?.hasMongoDbUri ? "(Configured)" : "(Not set)";
         }
       } catch (err) {
         console.warn("Could not load project settings:", err);
@@ -1869,22 +1904,33 @@ This policy applies to all full-time regular employees, contractors, and interns
       const category = document.getElementById("settingBotCategory").value;
       const ingestionPrompt = document.getElementById("settingIngestionPrompt").value.trim();
       const systemPrompt = document.getElementById("settingSystemPrompt").value.trim();
+      const geminiApiKey = document.getElementById("settingGeminiKey").value.trim();
+      const jinaApiKey = document.getElementById("settingJinaKey").value.trim();
+      const mongoDbUri = document.getElementById("settingMongoUri").value.trim();
+      const mongoDbDatabase = document.getElementById("settingMongoDb").value.trim();
+
+      const payload = {
+        name,
+        category,
+        ingestionPrompt,
+        aiPersona: {
+          ...(currentProject?.aiPersona || {}),
+          systemPrompt,
+        },
+      };
+      if (geminiApiKey) payload.geminiApiKey = geminiApiKey;
+      if (jinaApiKey) payload.jinaApiKey = jinaApiKey;
+      if (mongoDbUri) payload.mongoDbUri = mongoDbUri;
+      if (mongoDbDatabase) payload.mongoDbDatabase = mongoDbDatabase;
 
       try {
         await apiRequest(`/api/projects/${encodeURIComponent(currentProjectId)}`, {
           method: "PUT",
-          body: JSON.stringify({
-            name,
-            category,
-            ingestionPrompt,
-            aiPersona: {
-              ...(currentProject?.aiPersona || {}),
-              systemPrompt,
-            },
-          }),
+          body: JSON.stringify(payload),
         });
 
         alert("Settings saved successfully!");
+        await loadSettingsTab();
         await loadProjects();
       } catch (err) {
         alert("Settings Error: " + err.message);

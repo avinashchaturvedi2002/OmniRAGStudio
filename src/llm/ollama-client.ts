@@ -28,7 +28,7 @@ export class OllamaClient {
     private readonly model: string   = process.env.OLLAMA_MODEL    || "qwen3:8b"
   ) {}
 
-  async generate(prompt: string): Promise<string> {
+  async generate(prompt: string, geminiApiKey?: string): Promise<string> {
     const preferredProvider = (process.env.LLM_PROVIDER || "ollama")
       .trim()
       .toLowerCase();
@@ -37,7 +37,7 @@ export class OllamaClient {
         `Invalid LLM_PROVIDER "${preferredProvider}". Use "ollama" or "gemini".`
       );
     }
-    if (preferredProvider === "gemini" && !isGeminiConfigured()) {
+    if (preferredProvider === "gemini" && !isGeminiConfigured(geminiApiKey)) {
       throw new Error("LLM_PROVIDER=gemini requires GEMINI_API_KEY to be set.");
     }
 
@@ -49,7 +49,7 @@ export class OllamaClient {
     if (debug) {
       console.info(
         `[LLM] Provider order: ${providerOrder.join(" -> ")}; ` +
-        `Gemini configured=${isGeminiConfigured()}.`
+        `Gemini configured=${isGeminiConfigured(geminiApiKey)}.`
       );
     }
 
@@ -77,9 +77,9 @@ export class OllamaClient {
         continue;
       }
 
-      if (isGeminiConfigured()) {
+      if (isGeminiConfigured(geminiApiKey)) {
         try {
-          const text = await geminiGenerate(prompt);
+          const text = await geminiGenerate(prompt, geminiApiKey);
           if (text.trim()) return text;
         } catch {
           console.warn("[Gemini] Generation failed; continuing with fallback providers.");

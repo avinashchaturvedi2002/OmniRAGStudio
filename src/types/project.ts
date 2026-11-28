@@ -27,6 +27,20 @@ export interface ProjectStats {
   totalQueries: number;
 }
 
+export interface ProjectByokConfig {
+  geminiApiKeyEncrypted?: string | undefined;
+  jinaApiKeyEncrypted?: string | undefined;
+  mongoDbUriEncrypted?: string | undefined;
+  mongoDbDatabase?: string | undefined;
+}
+
+export interface ProjectByokStatus {
+  hasGeminiApiKey: boolean;
+  hasJinaApiKey: boolean;
+  hasMongoDbUri: boolean;
+  mongoDbDatabase?: string | undefined;
+}
+
 export interface Project {
   id: string;
   userId: string;
@@ -37,6 +51,7 @@ export interface Project {
   aiPersona: ProjectAiPersona;
   widgetConfig: ProjectWidgetConfig;
   credentials: ProjectCredentials;
+  byok?: ProjectByokConfig | undefined;
   stats?: ProjectStats | undefined;
   createdAt: string;
   updatedAt: string;

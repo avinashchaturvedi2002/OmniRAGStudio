@@ -1,17 +1,36 @@
 import { Router } from "express";
 import type { RagService } from "../retrieval/rag-service.js";
 import type { ProjectRepository } from "../db/project-repository.js";
+import type { ChunkRepository } from "../db/chunk-repository.js";
 import {
   createWidgetAuthMiddleware,
   type AuthenticatedRequest,
 } from "../auth/auth-middleware.js";
+import {
+  MissingByokConfigError,
+  resolveProjectExecutionContext,
+} from "../projects/byok-context.js";
+import { createRateLimiter } from "../middleware/rate-limit.js";
 
 export function createWidgetChatRouter(
   ragService: RagService,
-  projectRepo: ProjectRepository
+  projectRepo: ProjectRepository,
+  defaultChunkRepo: ChunkRepository
 ): Router {
   const router = Router();
   const verifyWidget = createWidgetAuthMiddleware(projectRepo);
+
+  const chatLimiter = createRateLimiter({
+    keyPrefix: "widget-chat",
+    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000),
+    max: Number(process.env.RATE_LIMIT_CHAT_MAX || 20),
+    keyGenerator: (req) => {
+      const authReq = req as AuthenticatedRequest;
+      const ip = req.ip || req.socket.remoteAddress || "unknown";
+      return `${ip}:${authReq.project?.id || "unknown"}`;
+    },
+    message: "Chat rate limit exceeded. Please wait a moment before sending more messages.",
+  });
 
   // 1. Fetch live widget configuration (branding, colors, suggested questions)
   router.get("/widget/config", verifyWidget, async (req: AuthenticatedRequest, res) => {
@@ -25,7 +44,7 @@ export function createWidgetChatRouter(
   });
 
   // 2. Chat Query Endpoint (Called by embeddable widget or public client integration)
-  router.post("/chat", verifyWidget, async (req: AuthenticatedRequest, res, next) => {
+  router.post("/chat", verifyWidget, chatLimiter, async (req: AuthenticatedRequest, res, next) => {
     try {
       const { query } = req.body || {};
 
@@ -35,13 +54,18 @@ export function createWidgetChatRouter(
       }
 
       const project = req.project!;
+      const executionContext = await resolveProjectExecutionContext(
+        project,
+        defaultChunkRepo
+      );
 
-      // Retrieve answer with strict tenant isolation and domain-specific persona
+      // Retrieve answer with strict tenant isolation, BYOK keys, and domain-specific persona
       const result = await ragService.answer(
         query.trim(),
         undefined, // search all knowledge bases within this project
         project.id, // STRICT PROJECT / TENANT ISOLATION
-        project.aiPersona?.systemPrompt
+        project.aiPersona?.systemPrompt,
+        executionContext
       );
 
       // Asynchronously increment query stats
@@ -59,6 +83,13 @@ export function createWidgetChatRouter(
         botTitle: project.widgetConfig?.title || project.name,
       });
     } catch (err) {
+      if (err instanceof MissingByokConfigError) {
+        res.status(400).json({
+          error: err.message,
+          missingByokFields: err.missingFields,
+        });
+        return;
+      }
       next(err);
     }
   });

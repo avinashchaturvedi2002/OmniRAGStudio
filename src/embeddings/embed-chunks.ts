@@ -5,7 +5,8 @@ import type { EmbeddingProvider } from "./embedding-provider.js";
 export async function embedChunks(
   chunks: Chunk[],
   provider: EmbeddingProvider,
-  model = "nano-em1"
+  model = "nano-em1",
+  apiKeyOverride?: string
 ): Promise<EmbeddedChunk[]> {
   if (chunks.length === 0) {
     return [];
@@ -16,7 +17,7 @@ export async function embedChunks(
     return `${headingPath}\n\n${chunk.content}`;
   });
 
-  const embeddings = await provider.embedBatch(texts, model);
+  const embeddings = await provider.embedBatch(texts, model, apiKeyOverride);
 
   if (embeddings.length !== chunks.length) {
     throw new Error(
