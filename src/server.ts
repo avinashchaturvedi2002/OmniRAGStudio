@@ -52,7 +52,7 @@ app.use((_req, res, next) => {
   );
   res.header(
     "Access-Control-Allow-Headers",
-    "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Project-ID"
+    "Origin, X-Requested-With, Content-Type, Accept, Authorization, X-Project-ID, X-Project-Token"
   );
   if (_req.method === "OPTIONS") {
     res.sendStatus(200);
