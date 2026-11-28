@@ -1,0 +1,2 @@
+/api/*     https://omniragstudio.onrender.com/api/:splat     200
+/widget.js https://omniragstudio.onrender.com/widget.js      200
