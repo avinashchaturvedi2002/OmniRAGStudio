@@ -85,7 +85,7 @@ const publicPath = path.join(rootDir, "public");
 app.use(express.static(publicPath));
 
 // Health check: verifies that the HTTP server is running
-app.get("/health", (_req, res) => {
+app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
     service: "rag-engine-saas",
