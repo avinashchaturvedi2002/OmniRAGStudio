@@ -24,7 +24,6 @@ import { OllamaClient } from "./llm/ollama-client.js";
 import { AnswerGenerator } from "./llm/answer-generator.js";
 import { RagService } from "./retrieval/rag-service.js";
 import { IngestionService } from "./ingestion/ingestion-service.js";
-import { seedInitialData } from "./db/seed.js";
 
 import { createAuthRouter } from "./routes/auth.routes.js";
 import { createProjectRouter } from "./routes/project.routes.js";
@@ -194,13 +193,6 @@ async function startServer() {
     repository = new ChunkRepository(mockChunkCol, mockDocCol);
     userRepo = new UserRepository(mockUserCol);
     projectRepo = new ProjectRepository(mockProjectCol);
-  }
-
-  // Seed default demo user & startup demo projects (College, Restaurant, Corporate)
-  try {
-    await seedInitialData(userRepo, projectRepo);
-  } catch (seedErr) {
-    console.warn("Notice: Initial seed skipped or already present:", seedErr);
   }
 
   const embeddingProviderName = (
