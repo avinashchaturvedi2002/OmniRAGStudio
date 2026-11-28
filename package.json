@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
+    "start": "node dist/server.js",
     "test": "tsx src/evaluation/test-pipeline.ts && tsx src/evaluation/test-multitenant.ts && tsx src/evaluation/test-auth-endpoints.ts",
     "test:pipeline": "tsx src/evaluation/test-pipeline.ts",
     "test:multi": "tsx src/evaluation/test-multitenant.ts",
