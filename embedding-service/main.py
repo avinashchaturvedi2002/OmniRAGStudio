@@ -22,12 +22,17 @@ app = FastAPI(
 
 
 # --------------------------------------------------
-# 2. Load embedding model ONCE
+# 2. Load local embedding & reranker models only when enabled
 # --------------------------------------------------
 
-embedding_model = NanoEm1Model()
-reranker_model = CrossEncoder(
-    "cross-encoder/ms-marco-MiniLM-L12-v2"
+EMBEDDING_PROVIDER = os.getenv("EMBEDDING_PROVIDER", "local").strip().lower()
+RERANKER_PROVIDER = os.getenv("RERANKER_PROVIDER", "local").strip().lower()
+
+embedding_model = NanoEm1Model() if EMBEDDING_PROVIDER == "local" else None
+reranker_model = (
+    CrossEncoder("cross-encoder/ms-marco-MiniLM-L12-v2")
+    if RERANKER_PROVIDER == "local"
+    else None
 )
 
 
@@ -49,6 +54,11 @@ class RerankRequest(BaseModel):
 
 @app.post("/embed")
 def embed(request: EmbeddingRequest):
+    if embedding_model is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Local embedding model is disabled (EMBEDDING_PROVIDER={EMBEDDING_PROVIDER})",
+        )
 
     # Validate request
     if not request.texts:
@@ -88,6 +98,11 @@ def embed(request: EmbeddingRequest):
 
 @app.post("/rerank")
 def rerank(request: RerankRequest):
+    if reranker_model is None:
+        raise HTTPException(
+            status_code=503,
+            detail=f"Local reranker model is disabled (RERANKER_PROVIDER={RERANKER_PROVIDER})",
+        )
 
     # Validate request
     if not request.query.strip():

@@ -3,7 +3,7 @@ import type { Express } from "express";
 
 import type { Document, DocumentRecord } from "../types/document.js";
 import type { ChunkRepository } from "../db/chunk-repository.js";
-import type { LocalEmbeddingProvider } from "../embeddings/local-embedding-provider.js";
+import type { EmbeddingProvider } from "../embeddings/embedding-provider.js";
 
 import { convertFileToMarkdown, type ConversionOptions } from "../conversion/markdown-converter.js";
 import { parseMarkdown } from "../normalization/markdown-parser.js";
@@ -46,7 +46,7 @@ export interface IngestionResult {
 
 export class IngestionService {
   constructor(
-    private readonly provider: LocalEmbeddingProvider,
+    private readonly provider: EmbeddingProvider,
     private readonly repository: ChunkRepository
   ) {}
 

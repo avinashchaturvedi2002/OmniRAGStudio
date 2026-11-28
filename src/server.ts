@@ -13,8 +13,13 @@ import type { DocumentRecord } from "./types/document.js";
 import type { User } from "./types/auth.js";
 import type { Project } from "./types/project.js";
 
+import type { EmbeddingProvider } from "./embeddings/embedding-provider.js";
 import { LocalEmbeddingProvider } from "./embeddings/local-embedding-provider.js";
+import { JinaEmbeddingProvider } from "./embeddings/jina-embedding-provider.js";
+import type { Reranker } from "./reranking/reranker.js";
 import { LlmReranker } from "./reranking/llm-reranker.js";
+import { LocalReranker } from "./reranking/local-reranker.js";
+import { JinaReranker } from "./reranking/jina-reranker.js";
 import { OllamaClient } from "./llm/ollama-client.js";
 import { AnswerGenerator } from "./llm/answer-generator.js";
 import { RagService } from "./retrieval/rag-service.js";
@@ -192,10 +197,31 @@ async function startServer() {
     console.warn("Notice: Initial seed skipped or already present:", seedErr);
   }
 
-  const provider = new LocalEmbeddingProvider();
+  const embeddingProviderName = (
+    process.env.EMBEDDING_PROVIDER || "local"
+  ).toLowerCase();
+  const provider: EmbeddingProvider =
+    embeddingProviderName === "jina"
+      ? new JinaEmbeddingProvider()
+      : new LocalEmbeddingProvider();
+
   const ollama = new OllamaClient();
 
-  const reranker = new LlmReranker(ollama);
+  const rerankerProviderName = (
+    process.env.RERANKER_PROVIDER || "llm"
+  ).toLowerCase();
+  let reranker: Reranker;
+  if (rerankerProviderName === "jina") {
+    reranker = new JinaReranker();
+  } else if (rerankerProviderName === "local") {
+    reranker = new LocalReranker();
+  } else {
+    reranker = new LlmReranker(ollama);
+  }
+
+  console.log(
+    `Providers configured — embeddings: ${embeddingProviderName}, reranker: ${rerankerProviderName}`
+  );
   const answerGenerator = new AnswerGenerator(ollama);
 
   const ragService = new RagService(

@@ -43,6 +43,8 @@ export async function convertFileToMarkdown(
     };
   }
 
+  const isProd =
+    (process.env.environmentType || "").trim().toLowerCase() === "prod";
   const baseUrl =
     process.env.EMBEDDING_SERVICE_URL ||
     process.env.EMBEDDING_MODEL_BASE_URL ||
@@ -50,44 +52,46 @@ export async function convertFileToMarkdown(
 
   const customPrompt = options?.prompt?.trim() || DEFAULT_DIGITIZATION_PROMPT;
 
-  // Try Python Embedding / Conversion Service
-  try {
-    const form = new FormData();
-    const blob = new Blob([new Uint8Array(file.buffer)], {
-      type: file.mimetype || "application/octet-stream",
-    });
+  // Try Python Embedding / Conversion Service (skipped when environmentType=prod)
+  if (!isProd) {
+    try {
+      const form = new FormData();
+      const blob = new Blob([new Uint8Array(file.buffer)], {
+        type: file.mimetype || "application/octet-stream",
+      });
 
-    form.append("file", blob, file.originalname);
-    if (options?.strategy) {
-      form.append("strategy", options.strategy);
-    }
-    if (options?.provider) {
-      form.append("provider", options.provider);
-    }
-    if (customPrompt) {
-      form.append("prompt", customPrompt);
-    }
-
-    const response = await fetch(`${baseUrl}/convert`, {
-      method: "POST",
-      body: form,
-      signal: AbortSignal.timeout(120_000), // 2 min timeout for vision LLMs
-    });
-
-    if (response.ok) {
-      const data = (await response.json()) as ConversionResponse;
-      if (data.markdown && data.markdown.trim()) {
-        return data;
+      form.append("file", blob, file.originalname);
+      if (options?.strategy) {
+        form.append("strategy", options.strategy);
       }
-    } else {
+      if (options?.provider) {
+        form.append("provider", options.provider);
+      }
+      if (customPrompt) {
+        form.append("prompt", customPrompt);
+      }
+
+      const response = await fetch(`${baseUrl}/convert`, {
+        method: "POST",
+        body: form,
+        signal: AbortSignal.timeout(120_000), // 2 min timeout for vision LLMs
+      });
+
+      if (response.ok) {
+        const data = (await response.json()) as ConversionResponse;
+        if (data.markdown && data.markdown.trim()) {
+          return data;
+        }
+      } else {
+        console.warn(
+          `Embedding service /convert returned status ${response.status}. Attempting direct fallback...`
+        );
+      }
+    } catch (error: any) {
       console.warn(
-        `Embedding service /convert returned status ${response.status}. Attempting direct fallback...`
+        `Embedding service at ${baseUrl} is unavailable (${error.message}). Attempting direct fallback...`
       );
     }
-  } catch (error: any) {
-    console.warn(
-      `Embedding service at ${baseUrl} is unavailable (${error.message}). Attempting direct fallback...`
-    );
   }
 
   // Direct Node.js fallback 1: Gemini Vision (recommended for production — free tier)

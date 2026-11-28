@@ -1,6 +1,6 @@
-import { LocalEmbeddingProvider } from "../embeddings/local-embedding-provider.js";
+import type { EmbeddingProvider } from "../embeddings/embedding-provider.js";
 import { ChunkRepository } from "../db/chunk-repository.js";
-import { LlmReranker } from "../reranking/llm-reranker.js";
+import type { Reranker } from "../reranking/reranker.js";
 import { AnswerGenerator } from "../llm/answer-generator.js";
 
 export interface RagSource {
@@ -18,9 +18,9 @@ export interface RagResponse {
 
 export class RagService {
   constructor(
-    private readonly provider: LocalEmbeddingProvider,
+    private readonly provider: EmbeddingProvider,
     private readonly repository: ChunkRepository,
-    private readonly reranker: LlmReranker,
+    private readonly reranker: Reranker,
     private readonly answerGenerator: AnswerGenerator,
     private readonly topK = 20
   ) {}
@@ -36,7 +36,9 @@ export class RagService {
     }
 
     // 1. Embed the user's query
-    const queryEmbedding = await this.provider.embedQuery(query);
+    const queryEmbedding = this.provider.embedQuery
+      ? await this.provider.embedQuery(query)
+      : await this.provider.embed(query);
 
     // 2. Retrieve candidate chunks with strict tenant isolation (projectId)
     const candidates = await this.repository.search(
